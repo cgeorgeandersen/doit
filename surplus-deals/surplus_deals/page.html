@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Surplus deals</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f2,#151816);--card:light-dark(#fff,#1f2421);--ink:light-dark(#1b211d,#e8ece8);--dim:light-dark(#5b655e,#9ba69e);--line:light-dark(#d9ded8,#343b36);--go:light-dark(#17633b,#7fd6a3);--hot:light-dark(#a33a12,#ffa27d)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main,header{max-width:1200px;margin:auto;padding:16px}
+header{padding-top:28px}
+h1{margin:0;font-size:1.7rem}
+.dim{color:var(--dim)}
+.problem{color:var(--hot);margin:.5em 0 0}
+form{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:end}
+label{font-size:.8rem;color:var(--dim);display:grid;gap:3px}
+select,input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-height:40px}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+#deals{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:14px;list-style:none;padding:0;margin:14px 0}
+li.deal{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.shot{width:100%;height:160px;object-fit:cover;background:var(--line);display:block}
+.body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+.ends{display:flex;justify-content:space-between;font-size:.85rem}
+.soon{color:var(--hot);font-weight:600}
+h2{font-size:1rem;margin:0;overflow-wrap:anywhere}
+h2 a{color:inherit}
+.cost{font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums}
+.why{color:var(--go);font-weight:600;font-size:.9rem}
+.foot{margin-top:auto;font-size:.85rem;display:flex;justify-content:space-between;gap:8px}
+.foot a{color:var(--go)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Surplus deals</h1>
+  <div class="dim" id="summary"></div>
+  <div id="problems"></div>
+  <form id="filters">
+    <label>Ending within<select name="hours"><option value="6">6 hours</option><option value="24">24 hours</option><option value="48">2 days</option><option value="168" selected>7 days</option><option value="99999">Any time</option></select></label>
+    <label>Kind of deal<select name="tag"><option value="">All</option><option value="far-below">Far below resale value</option><option value="no-bids">No bids</option><option value="few-bidders">1 or 2 bidders</option></select></label>
+    <label>State<select name="state"><option value="">Any</option></select></label>
+    <label>Most I'd pay<input name="max" type="number" min="0" step="50" placeholder="Any" style="width:110px"></label>
+    <label>Search<input name="q" type="search" placeholder="truck, laptop…"></label>
+    <label>Sort by<select name="sort"><option value="score">Best deal</option><option value="ends">Ending soonest</option><option value="cost">Cheapest</option></select></label>
+    <button type="button" id="refresh">Get latest</button>
+  </form>
+</header>
+<main>
+  <div class="dim" id="count" aria-live="polite"></div>
+  <ul id="deals"></ul>
+  <button id="more" hidden>Show more</button>
+  <p class="dim">GSA gives only the day a lot ends, so open the listing for the exact time. A low bid days before the end usually climbs. A lot may also have a reserve price that this page can't see. Resale values are rough guesses, and one lot can hold several items or only part of one. Read the listing before you bid.</p>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const data = JSON.parse(document.getElementById('data').textContent)
+const $ = id => document.getElementById(id), form = $('filters')
+const money = n => '$' + Math.round(n).toLocaleString('en-US')
+const PAGE = 60
+let shown = PAGE
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag)
+  if (cls) node.className = cls
+  if (text != null) node.textContent = text
+  return node
+}
+const safe = url => /^https?:\/\//i.test(url) ? url : ''
+function link(text, url) {
+  const a = el('a', '', text)
+  if (safe(url)) a.href = url
+  a.target = '_blank'; a.rel = 'noopener noreferrer'
+  return a
+}
+function left(d) {
+  const ms = new Date(d.ends_at) - Date.now()
+  if (!d.end_time_known) return 'Ends ' + new Date(d.ends_at).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'America/New_York'}) + ', check time'
+  const m = Math.floor(ms / 6e4), h = Math.floor(m / 60)
+  return h >= 48 ? `${Math.floor(h / 24)} days left` : h ? `${h}h ${m % 60}m left` : `${m}m left`
+}
+function bidding(d) {
+  const n = d.bidders
+  return n == null ? 'Bidders unknown' : n === 0 ? 'No bids' : `${n} bidder${n === 1 ? '' : 's'}`
+}
+function card(d) {
+  const li = el('li', 'deal')
+  if (safe(d.image)) {
+    const img = el('img', 'shot')
+    img.loading = 'lazy'; img.alt = ''; img.src = d.image
+    img.onerror = () => img.remove()
+    li.append(img)
+  }
+  const body = el('div', 'body'), top = el('div', 'ends')
+  top.append(el('span', new Date(d.could_end) - Date.now() < 864e5 ? 'soon' : 'dim', left(d)), el('span', 'dim', bidding(d)))
+  const title = el('h2'); title.append(link(d.title, d.url))
+  const cost = el('div'); cost.append(el('span', 'cost', money(d.cost)), el('span', 'dim', ' next bid'))
+  body.append(top, title, cost)
+  if (d.value) body.append(el('div', d.tags.includes('far-below') ? 'why' : 'dim', `Resells for roughly ${money(d.value.low)}–${money(d.value.high)}${d.value.damaged ? ' in this condition' : ''}`))
+  const foot = el('div', 'foot')
+  foot.append(el('span', 'dim', [[d.city, d.state].filter(Boolean).join(', '), d.source].filter(Boolean).join(' · ')),
+    link('eBay sold prices', 'https://www.ebay.com/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw=' + encodeURIComponent(d.title.slice(0, 80))))
+  body.append(foot); li.append(body)
+  return li
+}
+function draw() {
+  const f = Object.fromEntries(new FormData(form)), now = Date.now(), words = f.q.toLowerCase().split(/\s+/).filter(Boolean)
+  const rows = data.deals.filter(d => {
+    return new Date(d.ends_at) > now && new Date(d.could_end) - now <= f.hours * 36e5 && (!f.tag || d.tags.includes(f.tag)) && (!f.state || d.state === f.state) && (!f.max || d.cost <= +f.max) &&
+      words.every(w => d.title.toLowerCase().includes(w))
+  })
+  if (f.sort === 'ends') rows.sort((a, b) => a.ends_at < b.ends_at ? -1 : 1)
+  if (f.sort === 'cost') rows.sort((a, b) => a.cost - b.cost)
+  $('deals').replaceChildren(...rows.slice(0, shown).map(card))
+  $('count').textContent = rows.length ? `${rows.length.toLocaleString()} deals` : 'Nothing matches. Try a longer time or fewer filters.'
+  $('more').hidden = rows.length <= shown
+}
+function options(name, values) {
+  for (const v of [...new Set(values)].filter(Boolean).sort()) form.elements[name].append(new Option(v, v))
+}
+options('state', data.deals.map(d => d.state))
+$('summary').textContent = data.fetched_at
+  ? `${data.checked.toLocaleString()} listings checked ${new Date(data.fetched_at).toLocaleString()}` : 'Nothing loaded yet. Choose Get latest.'
+for (const p of data.problems) $('problems').append(el('p', 'problem', p))
+form.addEventListener('input', () => { shown = PAGE; draw() })
+form.addEventListener('submit', e => e.preventDefault())
+$('more').onclick = () => { shown += PAGE; draw() }
+if (!data.live) $('refresh').remove()
+else $('refresh').onclick = async e => {
+  const b = e.target; b.disabled = true; b.textContent = 'Getting listings…'
+  try {
+    const r = await fetch('/refresh', {method: 'POST', headers: {'X-Surplus-Deals': '1'}})
+    if (!r.ok) throw 0
+    location.reload()
+  } catch { b.disabled = false; b.textContent = "Didn't work. Try again" }
+}
+draw(); setInterval(draw, 60000)
+</script>
+</body>
+</html>

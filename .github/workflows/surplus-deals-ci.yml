@@ -1,0 +1,38 @@
+# Checks Surplus Deals (surplus-deals/) on every push to master and
+# pull request that touches it: run the tests on the oldest and newest Python it supports.
+# It does not deploy, and the tests never call the auction sites.
+name: Surplus Deals
+
+on:
+  push:
+    branches: [master]
+    paths: ['surplus-deals/**', '.github/workflows/surplus-deals-ci.yml']
+  pull_request:
+    paths: ['surplus-deals/**', '.github/workflows/surplus-deals-ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surplus-deals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.13']
+    defaults:
+      run:
+        working-directory: surplus-deals
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: surplus-deals/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest

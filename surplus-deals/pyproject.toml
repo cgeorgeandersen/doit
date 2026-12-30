@@ -1,0 +1,11 @@
+[project]
+name = "surplus-deals"
+version = "0.1.0"
+description = "Find government surplus auctions that end soon with few bidders or a price far below resale value."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
